@@ -23,6 +23,7 @@ fn main() -> ExitCode {
             }
         },
         Ok(cli::Outcome::Done) => ExitCode::SUCCESS,
+        Ok(cli::Outcome::Exit(code)) => ExitCode::from(code.clamp(0, 255) as u8),
         Err(e) => {
             eprintln!("cli-tools: {e}");
             ExitCode::from(2)

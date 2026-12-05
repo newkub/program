@@ -1,6 +1,6 @@
 //! Tools use case — wraps the `ToolsOps` port.
 
-use crate::domain::Tool;
+use crate::domain::{RunOutput, Tool};
 use crate::shared::kernel::Result;
 
 use super::ports::ToolsOps;
@@ -72,6 +72,12 @@ impl<A: ToolsOps> ToolsUseCase<A> {
     /// Run row `idx` detached.
     pub fn run(&self, idx: usize) -> Result<()> {
         self.adapter.run(idx)
+    }
+
+    /// Run `tool` in the foreground; `args` appended, `capture` pipes
+    /// output (otherwise stdio inherited). Records usage.
+    pub fn exec(&self, tool: &Tool, args: &[String], capture: bool) -> Result<RunOutput> {
+        self.adapter.exec(tool, args, capture)
     }
 
     /// Rescan all sources.

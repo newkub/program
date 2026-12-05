@@ -1,6 +1,6 @@
 //! Port traits — the boundary between application logic and adapters.
 
-use crate::domain::{Tool, UsageEvent, UsageReport};
+use crate::domain::{RunOutput, Tool, UsageEvent, UsageReport};
 use crate::shared::kernel::Result;
 
 /// Dev-tools backend port.
@@ -15,6 +15,10 @@ pub trait ToolsOps {
     fn update(&self, idx: usize) -> Result<String>;
     /// Run row `idx` first command detached.
     fn run(&self, idx: usize) -> Result<()>;
+    /// Run `tool` in the foreground; `args` appended to the command,
+    /// `capture` pipes stdout+stderr into [`RunOutput::output`]
+    /// (otherwise stdio is inherited). Records a `run` usage event.
+    fn exec(&self, tool: &Tool, args: &[String], capture: bool) -> Result<RunOutput>;
     /// Rescan all sources.
     fn rescan(&mut self);
     /// Pinned tool names.

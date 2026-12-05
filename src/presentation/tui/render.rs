@@ -97,6 +97,23 @@ impl ToolsApp {
                 ]));
             }
         }
+        // Custom groups from tools.toml (`group = "…"`).
+        let mut groups: Vec<(&str, usize)> = rows
+            .iter()
+            .filter(|t| !t.group.is_empty())
+            .fold(Default::default(), |mut m: std::collections::BTreeMap<&str, usize>, t| {
+                *m.entry(t.group.as_str()).or_default() += 1;
+                m
+            })
+            .into_iter()
+            .collect();
+        groups.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        for (g, n) in groups {
+            lines.push(Line::from(vec![
+                Span::styled(format!("#{g:<9}"), self.theme.info_style()),
+                Span::styled(format!("({n})"), self.theme.muted_style()),
+            ]));
+        }
         Paragraph::new(ratatui::text::Text::from(lines)).render(inner, frame.buffer_mut());
     }
 
@@ -187,6 +204,21 @@ impl ToolsApp {
                 format!("  {} · {}", t.source, t.location),
                 self.theme.fg_style(),
             ));
+            if !t.group.is_empty() {
+                lines.push(Line::raw(""));
+                lines.push(Line::styled("group", self.theme.muted_style()));
+                lines.push(Line::styled(format!("  {}", t.group), self.theme.fg_style()));
+            }
+            if !t.env.is_empty() {
+                lines.push(Line::raw(""));
+                lines.push(Line::styled("env", self.theme.muted_style()));
+                for (k, v) in &t.env {
+                    lines.push(Line::styled(
+                        format!("  {k} = {v}"),
+                        self.theme.fg_style(),
+                    ));
+                }
+            }
             lines.push(Line::raw(""));
             lines.push(Line::styled("commands", self.theme.muted_style()));
             for c in &t.commands {

@@ -20,6 +20,27 @@ pub struct Tool {
     pub update: String,
     /// Install location hint (bin dir / package root).
     pub location: String,
+    /// Optional group label (`tools.toml` `group = "…"`; empty = none).
+    #[serde(default)]
+    pub group: String,
+    /// Extra environment variables injected into the child process on run
+    /// (`tools.toml` `[tools.<name>] env = { KEY = "value" }`).
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+}
+
+/// Result of a foreground tool run (CLI `run`/`chain`, `--json`).
+#[derive(Debug, Clone, Serialize)]
+pub struct RunOutput {
+    /// Tool name that was run.
+    pub tool: String,
+    /// Process exit code (`None` when the process could not be spawned
+    /// or was killed by a signal).
+    pub exit_code: Option<i32>,
+    /// Wall-clock duration in milliseconds.
+    pub duration_ms: u64,
+    /// Combined stdout+stderr text (empty when stdio was inherited).
+    pub output: String,
 }
 
 /// One recorded usage event (appended to `usage.jsonl`).
@@ -63,6 +84,25 @@ pub fn now_ts() -> u64 {
 #[must_use]
 pub fn utc_day(ts: u64) -> u64 {
     ts / 86_400
+}
+
+/// Parse a `usage --since` spec into a cutoff unix timestamp.
+///
+/// Accepted: `today` (start of current UTC day), `week` (now − 7d),
+/// `month` (now − 30d), `Nd` (now − N days, e.g. `3d`). Returns `None`
+/// for `all`/empty input (no filtering).
+#[must_use]
+pub fn since_cutoff(spec: &str, now: u64) -> Option<u64> {
+    match spec.trim().to_lowercase().as_str() {
+        "" | "all" => None,
+        "today" => Some(utc_day(now) * 86_400),
+        "week" => Some(now.saturating_sub(7 * 86_400)),
+        "month" => Some(now.saturating_sub(30 * 86_400)),
+        s => {
+            let days = s.strip_suffix('d')?.parse::<u64>().ok()?;
+            Some(now.saturating_sub(days.saturating_mul(86_400)))
+        }
+    }
 }
 
 /// Build a [`UsageReport`] for `day` from raw events.
@@ -158,5 +198,17 @@ mod tests {
         let r = usage_report(today, &events);
         assert_eq!(r.total, 2);
         assert_eq!(r.by_tool[0], ("cargo".to_string(), 2));
+    }
+
+    #[test]
+    fn since_cutoff_specs() {
+        let now = 40 * 86_400 + 3_600;
+        assert_eq!(since_cutoff("all", now), None);
+        assert_eq!(since_cutoff("", now), None);
+        assert_eq!(since_cutoff("today", now), Some(40 * 86_400));
+        assert_eq!(since_cutoff("week", now), Some(now - 7 * 86_400));
+        assert_eq!(since_cutoff("month", now), Some(now - 30 * 86_400));
+        assert_eq!(since_cutoff("3d", now), Some(now - 3 * 86_400));
+        assert_eq!(since_cutoff("bogus", now), None);
     }
 }
