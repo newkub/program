@@ -1,217 +1,331 @@
-//! Render pass — frame layout, chrome (header/status/hints/input), overlays.
-//! Pane bodies live in `panes.rs`.
+//! Frame rendering for the tools TUI.
 
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::text::Line;
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Widget};
 use ratatui::Frame;
-use ratatui_ui::{Breadcrumbs, StatusBar};
+use ratatui_ui::{MarkdownBlock, Panel};
 
-use super::app::{FilesTuiApp, Mode};
-use super::meta;
+use crate::domain::usage_md;
 
-impl FilesTuiApp {
-    /// Draw the whole UI into `frame`.
-    pub(crate) fn render(&mut self, frame: &mut Frame<'_>) {
+use super::app::{Mode, ToolsApp};
+use super::keys::PMS;
+use super::theme::selection_bg;
+
+impl ToolsApp {
+    /// Draw the whole frame.
+    pub fn render(&mut self, frame: &mut Frame<'_>) {
         let area = frame.area();
-        self.mouse_zones.clear();
-        self.refresh_tree_rows();
-        self.update_preview();
-
-        let has_input = !matches!(
-            self.mode,
-            Mode::Normal | Mode::Palette | Mode::FilePick | Mode::TaskPick
+        frame.render_widget(
+            Paragraph::new("").style(Style::new().bg(self.theme.bg)),
+            area,
         );
-        let show_tabs = self.settings.get("ui.tab_bar", "on") == "on";
-        // Footer defaults off — live info lives in Settings › Info.
-        let show_footer = self.settings.get("ui.footer", "off") == "on";
-        let mut v = Vec::new();
-        if show_tabs {
-            v.push(Constraint::Length(1)); // tab bar
-        }
-        v.push(Constraint::Length(1)); // header
-        v.push(Constraint::Min(0));
-        if has_input {
-            v.push(Constraint::Length(1));
-        }
-        if show_footer {
-            v.extend([Constraint::Length(1), Constraint::Length(1)]);
-        }
-        let cols = Layout::default()
+
+        let rows = Layout::default()
             .direction(Direction::Vertical)
-            .constraints(v)
+            .constraints([Constraint::Length(1), Constraint::Min(0), Constraint::Length(1)])
             .split(area);
 
-        let mut idx = 0;
-        let tabs_area = show_tabs.then(|| {
-            let a = cols[idx];
-            idx += 1;
-            a
-        });
-        let header = cols[idx];
-        idx += 1;
-        let body = cols[idx];
-        idx += 1;
-        let input_area = if has_input {
-            let a = cols[idx];
-            idx += 1;
-            Some(a)
-        } else {
-            None
-        };
-        let (status_area, hint_area) = if show_footer {
-            (Some(cols[idx]), Some(cols[idx + 1]))
-        } else {
-            (None, None)
-        };
-
-        if let Some(a) = tabs_area {
-            self.render_tabs(a, frame);
-        }
-        self.render_header(header, frame);
-        self.render_body(body, frame);
-        if let Some(a) = input_area {
-            self.render_input(a, frame);
-        }
-        if let Some(a) = status_area {
-            self.render_status(a, frame);
-        }
-        if let Some(a) = hint_area {
-            self.render_hint(a, frame);
-        }
-        self.render_overlays(area, frame);
+        self.render_header(rows[0], frame);
+        self.render_body(rows[1], frame);
+        self.render_footer(rows[2], frame);
     }
 
-    fn render_tabs(&mut self, area: Rect, frame: &mut Frame<'_>) {
-        // Icon glyphs — Material Icons / Nerd Font PUA (see AGENTS.md).
-        const ICONS: [&str; 8] = [
-            "\u{f07b}", // files — file-tree
-            "\u{e0b6}", // git — source-branch
-            "\u{f06c}", // agents — robot
-            "\u{e85d}", // tasks — checkbox-marked
-            "\u{e9f4}", // github — github
-            "\u{f15c}", // notes — note-text
-            "\u{e869}", // tools — toolbox
-            "\u{e8b8}", // settings — cog
-        ];
-        let mut spans = vec![];
-        let mut x = area.x;
-        for (i, (view, name)) in meta::TABS.iter().enumerate() {
-            if i > 0 {
-                spans.push(ratatui::text::Span::styled("│", self.theme.muted_style()));
-                x += 1;
-            }
-            let label = format!("{} {} {}", ICONS[i], i + 1, name);
-            let w = (label.chars().count() + 2) as u16;
-            let tab_area = Rect::new(x, area.y, w.min(area.right().saturating_sub(x)), 1);
-            self.mouse_zones.push(super::state::MouseZone {
-                area: tab_area,
-                kind: super::state::ZoneKind::Tab(i),
-            });
-            let active = self.view == *view;
-            spans.push(ratatui::text::Span::styled(
-                format!(" {label} "),
-                if active {
-                    self.theme
-                        .primary_style()
-                        .add_modifier(ratatui::style::Modifier::BOLD)
-                } else {
-                    self.theme.muted_style()
-                },
-            ));
-            x += w;
-        }
-        Paragraph::new(Line::from(spans)).render(area, frame.buffer_mut());
-    }
-
+    /// `cli-tools — <data-dir>` title line.
     fn render_header(&self, area: Rect, frame: &mut Frame<'_>) {
-        let crumbs = Breadcrumbs::new(&self.theme)
-            .segments(meta::breadcrumb_segments(self.uc.cwd()))
-            .separator(" › ");
-        crumbs.render(area, frame.buffer_mut());
-    }
-
-    fn render_input(&self, area: Rect, frame: &mut Frame<'_>) {
-        let prompt = match &self.mode {
-            Mode::Filter => "/ ",
-            Mode::Rename => "rename: ",
-            Mode::BatchRename => "rename {name}/{stem}/{ext}/{n}: ",
-            Mode::New(true) => "new dir: ",
-            Mode::New(false) => "new file: ",
-            Mode::GitCommit => "commit: ",
-            Mode::AgentChat => "msg: ",
-            Mode::TaskNew => "new: ",
-            Mode::NoteNew => "note: ",
-            _ => "",
-        };
+        let today = self.uc.usage().total;
         let line = Line::from(vec![
-            ratatui::text::Span::styled(prompt.to_string(), self.theme.primary_style()),
-            ratatui::text::Span::raw(self.input.clone()),
-            ratatui::text::Span::styled("█", self.theme.primary_style()),
+            Span::styled(" cli-tools ", self.theme.primary_style()),
+            Span::styled(
+                format!("· {} · ", self.data_dir.display()),
+                self.theme.muted_style(),
+            ),
+            Span::styled(
+                format!(
+                    "{} tool{} · {} pinned · {} run{} today ",
+                    self.uc.list().len(),
+                    if self.uc.list().len() == 1 { "" } else { "s" },
+                    self.pins.len(),
+                    today,
+                    if today == 1 { "" } else { "s" },
+                ),
+                self.theme.muted_style(),
+            ),
         ]);
         Paragraph::new(line).render(area, frame.buffer_mut());
     }
 
-    fn render_status(&self, area: Rect, frame: &mut Frame<'_>) {
-        let visible = self.uc.visible().len();
-        let total = self.uc.entries().len();
-        let sort = meta::sort_label(self.uc.sort().by, self.uc.sort().order);
-        let hidden = if self.uc.show_hidden() {
-            ""
+    /// Tools list | detail pane (or usage 3-col mode).
+    fn render_body(&mut self, area: Rect, frame: &mut Frame<'_>) {
+        if self.usage_mode {
+            self.render_usage(area, frame);
         } else {
-            " · hidden off"
-        };
-        let clip = if self.uc.clipboard_len() > 0 {
-            if self.uc.clipboard_cut() {
-                " · cut"
-            } else {
-                " · yanked"
-            }
-        } else {
-            ""
-        };
-        let left = Line::raw(format!(
-            "{total} items ({visible} shown) · sort: {sort}{hidden}{clip}"
-        ));
-        let busy = self.agent_rx.is_some()
-            || self.git_job_rx.is_some()
-            || self.tools_rx.is_some()
-            || self.gh_rx.is_some()
-            || self.ask_busy;
-        let spinner = if busy { "◌ " } else { "" };
-        let approvals = if self.agent_approvals.is_empty() {
-            String::new()
-        } else {
-            format!("⚑{} ", self.agent_approvals.len())
-        };
-        let right = Line::raw(format!("{spinner}{approvals}{}", self.uc.cwd().display()));
-        StatusBar::new(left, &self.theme)
-            .right(right)
-            .render(area, frame.buffer_mut());
+            self.render_table(area, frame);
+        }
     }
-    fn update_preview(&mut self) {
-        let target = self.preview_target();
-        let path = target.as_ref().map(|e| e.path.clone());
-        if path == self.preview_path {
-            return;
-        }
-        self.preview_path = path.clone();
-        if let Some(p) = &path {
-            if self.settings.get("lsp.enabled", "on") == "on" {
-                self.lsp.open_file(p);
+
+    /// Table mode: PM sidebar | tool rows | detail.
+    fn render_table(&mut self, area: Rect, frame: &mut Frame<'_>) {
+        let cols = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([
+                Constraint::Length(12),
+                Constraint::Min(0),
+                Constraint::Length(36),
+            ])
+            .split(area);
+        self.render_pm_sidebar(cols[0], frame);
+        self.render_tool_rows(cols[1], frame);
+        self.detail_area = Some(cols[2]);
+        self.render_detail(cols[2], frame);
+    }
+
+    /// PM-grouped source sidebar.
+    fn render_pm_sidebar(&self, area: Rect, frame: &mut Frame<'_>) {
+        let rows = self.rows();
+        let block = Panel::new(&self.theme).title(" Source ").into_block();
+        let inner = block.inner(area);
+        block.render(area, frame.buffer_mut());
+        let mut lines: Vec<Line<'static>> = vec![];
+        for pm in PMS {
+            let n = rows.iter().filter(|t| t.source == *pm).count();
+            if n > 0 {
+                lines.push(Line::from(vec![
+                    Span::styled(format!("{pm:<10}"), self.theme.primary_style()),
+                    Span::styled(format!("({n})"), self.theme.muted_style()),
+                ]));
             }
-            self.file_git_detail = self.compute_git_detail(p);
-            self.file_blame = self.compute_blame(p);
-        } else {
-            self.file_git_detail = None;
-            self.file_blame = Vec::new();
         }
-        self.preview = target
-            .as_ref()
-            .map(|e| self.uc.preview_entry(e))
-            .unwrap_or_else(|| self.uc.preview_selected())
-            .ok();
-        self.code_text = self.compute_code_text();
-        self.preview_scroll = 0;
+        Paragraph::new(ratatui::text::Text::from(lines)).render(inner, frame.buffer_mut());
+    }
+
+    /// Tool rows list.
+    fn render_tool_rows(&self, area: Rect, frame: &mut Frame<'_>) {
+        let rows = self.rows();
+        let status = self.uc.status();
+        let title = if self.filter.is_empty() {
+            format!(" Tools — {status} ")
+        } else {
+            format!(" Tools /{} — {status} ", self.filter)
+        };
+        let block = Panel::new(&self.theme).title(title).into_block();
+        let inner = block.inner(area);
+        block.render(area, frame.buffer_mut());
+        let lines: Vec<Line<'static>> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let sel = i == self.sel && !self.focus_detail;
+                let style = if sel {
+                    Style::new().bg(selection_bg()).add_modifier(Modifier::BOLD)
+                } else {
+                    self.theme.fg_style()
+                };
+                Line::from(vec![
+                    Span::styled(
+                        format!(
+                            "{}{}",
+                            if self.pinned(&t.name) { "📌 " } else { "  " },
+                            t.name
+                        ),
+                        if sel {
+                            style
+                        } else {
+                            self.theme.primary_style()
+                        },
+                    ),
+                    Span::styled(
+                        format!(
+                            " {:<10} ",
+                            if t.version.is_empty() {
+                                "-".into()
+                            } else {
+                                t.version.clone()
+                            }
+                        ),
+                        self.theme.muted_style(),
+                    ),
+                    Span::styled(
+                        if t.update.is_empty() { "" } else { "↑ " },
+                        self.theme.warning_style(),
+                    ),
+                    Span::styled(format!("{}", t.source), self.theme.muted_style()),
+                ])
+            })
+            .collect();
+        Paragraph::new(ratatui::text::Text::from(lines)).render(inner, frame.buffer_mut());
+    }
+
+    /// Detail pane for the selected tool.
+    fn render_detail(&self, area: Rect, frame: &mut Frame<'_>) {
+        let t = self.selected();
+        let title = match &t {
+            Some(t) => format!(" {} ", t.name),
+            None => " Detail ".into(),
+        };
+        let block = Panel::new(&self.theme).title(title).into_block();
+        let inner = block.inner(area);
+        block.render(area, frame.buffer_mut());
+        let mut lines = vec![];
+        if let Some(t) = t {
+            lines.push(Line::styled("desc", self.theme.muted_style()));
+            lines.push(Line::styled(format!("  {}", t.desc), self.theme.fg_style()));
+            lines.push(Line::raw(""));
+            lines.push(Line::styled("version", self.theme.muted_style()));
+            lines.push(Line::styled(
+                if t.version.is_empty() {
+                    "  (press v)".into()
+                } else {
+                    format!("  {}", t.version)
+                },
+                self.theme.fg_style(),
+            ));
+            lines.push(Line::raw(""));
+            lines.push(Line::styled("source", self.theme.muted_style()));
+            lines.push(Line::styled(
+                format!("  {} · {}", t.source, t.location),
+                self.theme.fg_style(),
+            ));
+            lines.push(Line::raw(""));
+            lines.push(Line::styled("commands", self.theme.muted_style()));
+            for c in &t.commands {
+                lines.push(Line::styled(format!("  {c}"), self.theme.info_style()));
+            }
+            if !t.update.is_empty() {
+                lines.push(Line::raw(""));
+                lines.push(Line::styled("update", self.theme.muted_style()));
+                lines.push(Line::styled(format!("  {}", t.update), self.theme.fg_style()));
+            }
+        } else {
+            lines.push(Line::styled(
+                "(no tools — scan runs in background)",
+                self.theme.muted_style(),
+            ));
+        }
+        Paragraph::new(ratatui::text::Text::from(lines))
+            .scroll((self.detail_scroll, 0))
+            .render(inner, frame.buffer_mut());
+    }
+
+    /// Usage mode: tools | commands | markdown + today's stats.
+    fn render_usage(&mut self, area: Rect, frame: &mut Frame<'_>) {
+        let cols = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([
+                Constraint::Length(20),
+                Constraint::Length(26),
+                Constraint::Min(0),
+            ])
+            .split(area);
+        self.render_usage_tools(cols[0], frame);
+        self.render_usage_commands(cols[1], frame);
+        self.render_usage_doc(cols[2], frame);
+    }
+
+    /// Usage col 1: tool names.
+    fn render_usage_tools(&self, area: Rect, frame: &mut Frame<'_>) {
+        let rows = self.rows();
+        let block = Panel::new(&self.theme).title(" Tools ").into_block();
+        let inner = block.inner(area);
+        block.render(area, frame.buffer_mut());
+        let lines: Vec<Line<'static>> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                let sel = i == self.sel;
+                Line::styled(
+                    format!(" {} {}", if sel { "●" } else { " " }, t.name),
+                    if sel {
+                        Style::new().bg(selection_bg()).add_modifier(Modifier::BOLD)
+                    } else {
+                        self.theme.fg_style()
+                    },
+                )
+            })
+            .collect();
+        Paragraph::new(ratatui::text::Text::from(lines)).render(inner, frame.buffer_mut());
+    }
+
+    /// Usage col 2: commands/options for the selected tool.
+    fn render_usage_commands(&self, area: Rect, frame: &mut Frame<'_>) {
+        let block = Panel::new(&self.theme).title(" Commands ").into_block();
+        let inner = block.inner(area);
+        block.render(area, frame.buffer_mut());
+        let mut lines = vec![];
+        if let Some(t) = self.selected() {
+            for (i, c) in t.commands.iter().enumerate() {
+                let sel = i == self.cmd_sel;
+                lines.push(Line::from(vec![
+                    Span::styled(if sel { "● " } else { "  " }, self.theme.primary_style()),
+                    Span::styled(
+                        format!("{c:<24}"),
+                        if sel {
+                            Style::new().bg(selection_bg())
+                        } else {
+                            self.theme.fg_style()
+                        },
+                    ),
+                    Span::styled(crate::domain::cmd_desc(c), self.theme.muted_style()),
+                ]));
+            }
+            if !t.update.is_empty() {
+                lines.push(Line::raw(""));
+                lines.push(Line::styled("update", self.theme.muted_style()));
+                lines.push(Line::styled(format!("  {}", t.update), self.theme.info_style()));
+            }
+        }
+        Paragraph::new(ratatui::text::Text::from(lines)).render(inner, frame.buffer_mut());
+    }
+
+    /// Usage col 3: today's stats + `--help` output or generated markdown.
+    fn render_usage_doc(&self, area: Rect, frame: &mut Frame<'_>) {
+        let block = Panel::new(&self.theme).title(" Usage ").into_block();
+        let inner = block.inner(area);
+        block.render(area, frame.buffer_mut());
+        let report = self.uc.usage();
+        let mut stats = format!(
+            "# Today (UTC)\n\n{} event(s)\n\n",
+            report.total
+        );
+        for (tool, n) in report.by_tool.iter().take(8) {
+            stats.push_str(&format!("- {tool}: {n}\n"));
+        }
+        if let Some(t) = self.selected() {
+            if let Some(help) = self.help_cache.get(&t.name) {
+                stats.push_str("\n---\n\n");
+                stats.push_str(help);
+            } else {
+                stats.push_str("\n---\n\n");
+                stats.push_str(&usage_md(&t));
+            }
+        }
+        let text = MarkdownBlock::new(&self.theme).content(&stats).into_text();
+        Paragraph::new(text)
+            .scroll((self.detail_scroll, 0))
+            .render(inner, frame.buffer_mut());
+    }
+
+    /// Status/footer line — mode prompt or last message.
+    fn render_footer(&self, area: Rect, frame: &mut Frame<'_>) {
+        let show_footer = self.settings.get("ui.footer", "on") == "on";
+        let line = match self.mode {
+            Mode::Filter => Line::from(vec![
+                Span::styled(" filter: ", self.theme.primary_style()),
+                Span::raw(self.input.clone()),
+                Span::styled("  (Enter ok · Esc clear)", self.theme.muted_style()),
+            ]),
+            Mode::Normal if show_footer => Line::from(Span::styled(
+                if self.message.is_empty() {
+                    " j/k move · / filter · U usage · h help · x run · v ver · u update · p pin · R rescan · q quit "
+                        .to_string()
+                } else {
+                    format!(" {} ", self.message)
+                },
+                self.theme.muted_style(),
+            )),
+            Mode::Normal => Line::from(""),
+        };
+        Paragraph::new(line).render(area, frame.buffer_mut());
     }
 }

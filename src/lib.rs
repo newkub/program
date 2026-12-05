@@ -1,11 +1,13 @@
-//! # `tui`
+//! # `cli-tools`
 //!
-//! Terminal file manager built with [`ratatui`] and the shared
-//! [`ratatui-ui`] design system. Follows Clean Architecture:
-//! `domain` (pure models/operations) → `application` (use cases + ports) →
-//! `adapters` (filesystem/preview/system) → `presentation` (TUI).
-//!
-//! [`ratatui`]: https://docs.rs/ratatui
+//! Standalone dev-tools launcher: lists globally installed packages from
+//! package managers (cargo/npm/bun/scoop/winget/mise/brew/pipx) plus custom
+//! tools defined in `<data-dir>/tools.toml`, and runs/updates them.
+//! Interactive ratatui TUI by default, plus non-interactive subcommands
+//! (`list`/`run`/`pin`/`unpin`/`update`/`check`/`usage`). Follows Clean
+//! Architecture: `domain` (pure models) → `application` (use cases + ports)
+//! → `adapters` (tool scanners, JSON stores) → `presentation` (TUI) /
+//! `cli` (binary arg parsing).
 
 pub mod adapters;
 pub mod application;

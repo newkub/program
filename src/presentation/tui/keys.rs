@@ -1,245 +1,203 @@
-//! Key dispatch for [`FilesTuiApp`] — normal-mode bindings live here;
-//! modal input lives in `input.rs`, pointer input in `mouse.rs`.
+//! Key handling for the tools TUI.
 
-use crossterm::event::KeyEvent;
-use ratatui_ui::toast::ToastLevel;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use super::app::{FilesTuiApp, GitTab, Mode, View};
+use super::app::{Mode, ToolsApp};
 
-/// Which modal text operation `input` is feeding.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum TextOp {
-    /// Rename selected entry.
-    Rename,
-    /// Create entry (`true` = directory).
-    New(bool),
-    /// Git tab commit message.
-    GitCommit,
-    /// `R` batch rename pattern over marked files.
-    BatchRename,
-}
+/// Package-manager display order for the sidebar.
+pub(crate) const PMS: &[&str] = &[
+    "cargo", "npm", "bun", "scoop", "winget", "mise", "brew", "pipx", "custom",
+];
 
-impl FilesTuiApp {
-    /// Dispatch a key event based on the current mode.
-    pub(crate) fn handle_key(&mut self, key: KeyEvent) {
-        match self.mode.clone() {
+impl ToolsApp {
+    /// Route a key event to the active mode.
+    pub fn handle_key(&mut self, key: KeyEvent) {
+        match self.mode {
             Mode::Normal => self.normal_key(key),
             Mode::Filter => self.filter_key(key),
-            Mode::Rename => self.rename_key(key),
-            Mode::BatchRename => self.text_key(key, TextOp::BatchRename),
-            Mode::New(is_dir) => self.new_key(key, is_dir),
-            Mode::ConfirmDelete => self.confirm_key(key),
-            Mode::GitCommit => self.text_key(key, TextOp::GitCommit),
-            Mode::AgentChat => self.agents_chat_key(key),
-            Mode::TaskNew => self.tasks_new_key(key),
-            Mode::NoteNew => self.notes_new_key(key),
-            Mode::Palette => self.palette_key(key),
-            Mode::Ask => self.ask_key(key),
-            Mode::PreviewEdit => self.edit_key(key),
-            Mode::NoteFilter => self.note_filter_key(key),
-            Mode::AgentRename => self.agent_rename_key(key),
-            Mode::TaskRename => self.task_rename_key(key),
-            Mode::TaskNote => self.task_note_key(key),
-            Mode::TaskDue => self.task_due_key(key),
-            Mode::ContentSearch => self.content_search_key(key),
-            Mode::FilePick => self.file_pick_key(key),
-            Mode::TaskPick => self.task_pick_key(key),
-            Mode::Usage => self.usage_key(key),
-            Mode::ToolPeek => self.tool_peek_key(key),
         }
     }
 
-    /// Ctrl held/released — drives the chord hint overlay.
-    pub(crate) fn ctrl_key(&mut self, key: KeyEvent) {
-        use crossterm::event::ModifierKeyCode;
-        use crossterm::event::{KeyCode, KeyEventKind};
-        if matches!(
-            key.code,
-            KeyCode::Modifier(ModifierKeyCode::LeftControl | ModifierKeyCode::RightControl)
-        ) {
-            self.ctrl_held = key.kind != KeyEventKind::Release;
-            if self.ctrl_held {
-                self.ctrl_held_at = Some(std::time::Instant::now());
-            }
-        }
-    }
-
-    /// Surface a `Result` as a toast on error.
-    pub(crate) fn run_op(&mut self, result: crate::shared::kernel::Result<()>) {
-        if let Err(e) = result {
-            self.toast(e.to_string(), ToastLevel::Error);
-        }
-    }
-
-    /// Two-digit tab nav: first digit arms a sub-tab pick (800ms window),
-    /// second completes `top*10+sub` → e.g. `51` = GitHub › PRs.
-    pub(crate) fn digit_key(&mut self, c: char) {
-        let d = c.to_digit(10).unwrap_or(0) as u8;
-        if let Some((tens, at)) = self.pending_digit {
-            if at.elapsed() < std::time::Duration::from_millis(800) && d > 0 {
-                self.pending_digit = None;
-                self.goto_tab_sub(tens, d);
-                return;
-            }
-        }
-        self.pending_digit = Some((d, std::time::Instant::now()));
-    }
-
-    /// `Ctrl+<digit>` — instant top-level tab switch.
-    pub(crate) fn ctrl_digit(&mut self, c: char) {
-        let d = c.to_digit(10).unwrap_or(0) as u8;
-        self.pending_digit = None;
-        self.goto_tab_sub(d, 0);
-    }
-
-    /// `Ctrl+<letter>` global chords — tab jumps + panel shortcuts.
-    /// Returns true when consumed (falls through when already on target
-    /// so the view's own Ctrl+key bindings still work).
-    pub(crate) fn chord(&mut self, c: char) -> bool {
-        if c == 'i' {
-            self.goto_tab_sub(3, 0);
-            self.agent_right = 0;
-            self.agent_focus = 2;
-            return true;
-        }
-        let Some(&(_, view, _)) = super::meta::CHORDS.iter().find(|(k, _, _)| *k == c) else {
-            return false;
-        };
-        if self.view == view {
-            return false;
-        }
-        if let Some(top) = super::meta::TABS
-            .iter()
-            .position(|(v, _)| *v == view)
-            .map(|i| i as u8 + 1)
-        {
-            self.goto_tab_sub(top, 0);
-        }
-        true
-    }
-
-    /// Called every tick — fires the single-digit view switch on timeout
-    /// and auto-hides the Ctrl chord hint.
-    pub(crate) fn flush_pending_digit(&mut self) {
-        let Some((d, at)) = self.pending_digit else {
-            return;
-        };
-        if at.elapsed() >= std::time::Duration::from_millis(800) {
-            self.pending_digit = None;
-            self.goto_tab_sub(d, 0);
-        }
-        if self
-            .ctrl_held_at
-            .is_some_and(|t| t.elapsed() > std::time::Duration::from_millis(1500))
-        {
-            self.ctrl_held = false;
-            self.ctrl_held_at = None;
-        }
-    }
-
-    /// `top` = tab number (1-8 = `meta::TABS`, 9 = Debug), `sub` = sub-tab
-    /// index (0 = just switch).
-    pub(crate) fn goto_tab_sub(&mut self, top: u8, sub: u8) {
-        const V: [View; 9] = [
-            View::Files,
-            View::Git,
-            View::Agents,
-            View::Tasks,
-            View::GitHub,
-            View::Notes,
-            View::Tools,
-            View::Settings,
-            View::Debug,
-        ];
-        if top == 0 {
-            return;
-        }
-        let Some(view) = V.get(top.saturating_sub(1) as usize).copied() else {
-            return;
-        };
-        self.view = view;
-        match view {
-            View::Git => {
-                if (1..=6).contains(&sub) {
-                    self.git_tab = GitTab::ALL[(sub - 1) as usize];
-                    self.git_focus = 1;
-                }
-                self.refresh_git();
-            }
-            View::Agents => {
-                if (1..=4).contains(&sub) {
-                    match sub {
-                        1 => self.agent_left = 0,
-                        2 => self.agent_left = 1,
-                        3 => self.agent_right = 0,
-                        _ => self.agent_right = 1,
-                    }
-                    self.agent_focus = if sub <= 2 { 0 } else { 2 };
-                }
-            }
-            View::Tasks => self.task_focus = 1,
-            View::GitHub => {
-                self.gh_focus = 1;
-                self.refresh_gh();
-                if (1..=7).contains(&sub) {
-                    self.gh_tab = crate::presentation::tui::github::GhTab::ALL[(sub - 1) as usize];
-                    self.refresh_gh();
-                }
-            }
-            View::Notes => self.note_focus = 0,
-            View::Tools => {
-                self.tool_focus = 1;
-                self.ensure_tools_scan();
-            }
-            _ => {}
-        }
-    }
-
-    /// Usage modal — j/k move section, g/G ends, q/Esc close.
-    pub(crate) fn usage_key(&mut self, key: KeyEvent) {
-        use crossterm::event::KeyCode;
-        let len = super::meta::usage_sections().len();
+    /// Normal-mode keys — j/k move · v version · u update · x run ·
+    /// h help · p pin · U usage · R rescan · / filter · q quit.
+    fn normal_key(&mut self, key: KeyEvent) {
+        let len = self.rows().len();
         match key.code {
+            KeyCode::Char('q') | KeyCode::Esc => self.should_quit = true,
             KeyCode::Char('j') | KeyCode::Down => {
-                self.usage_sel = (self.usage_sel + 1).min(len.saturating_sub(1));
+                if self.focus_detail {
+                    self.detail_scroll = self.detail_scroll.saturating_add(1);
+                } else if self.sel + 1 >= len && len > 0 {
+                    self.focus_detail = true;
+                } else {
+                    self.sel = (self.sel + 1).min(len.saturating_sub(1));
+                }
             }
             KeyCode::Char('k') | KeyCode::Up => {
-                self.usage_sel = self.usage_sel.saturating_sub(1);
+                if self.focus_detail {
+                    if self.detail_scroll == 0 {
+                        self.focus_detail = false;
+                    } else {
+                        self.detail_scroll -= 1;
+                    }
+                } else {
+                    self.sel = self.sel.saturating_sub(1);
+                }
             }
-            KeyCode::Char('g') => self.usage_sel = 0,
-            KeyCode::Char('G') => self.usage_sel = len.saturating_sub(1),
-            KeyCode::Char('q') | KeyCode::Esc | KeyCode::Enter => self.mode = Mode::Normal,
+            KeyCode::Char('g') => {
+                self.sel = 0;
+                self.detail_scroll = 0;
+            }
+            KeyCode::Char('G') => {
+                self.sel = len.saturating_sub(1);
+            }
+            KeyCode::PageDown => self.detail_scroll = self.detail_scroll.saturating_add(10),
+            KeyCode::PageUp => self.detail_scroll = self.detail_scroll.saturating_sub(10),
+            KeyCode::Left | KeyCode::Tab => self.focus_detail = false,
+            KeyCode::Right => self.focus_detail = true,
+            KeyCode::Char('/') => {
+                self.mode = Mode::Filter;
+                self.input.clear();
+            }
+            KeyCode::Char('U') => {
+                self.usage_mode = !self.usage_mode;
+                self.cmd_sel = 0;
+            }
+            KeyCode::Char('h') => self.help_selected(),
+            KeyCode::Char('x') => self.run_selected(),
+            KeyCode::Char('v') => self.check_selected(),
+            KeyCode::Char('u') => self.update_selected(),
+            KeyCode::Char('p') => self.pin_selected(),
+            KeyCode::Char('R') => {
+                self.spawn_scan();
+                self.status("rescanning…");
+            }
             _ => {}
         }
     }
 
-    /// Tool detail modal — same verbs as the tools tab.
-    pub(crate) fn tool_peek_key(&mut self, key: KeyEvent) {
-        use crossterm::event::KeyCode;
+    /// `/` filter text input.
+    fn filter_key(&mut self, key: KeyEvent) {
         match key.code {
-            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => self.mode = Mode::Normal,
-            KeyCode::Char('x') => {
+            KeyCode::Esc => {
                 self.mode = Mode::Normal;
-                if let Some(t) = self.tools.list().get(self.tool_sel) {
-                    if let Some(c) = t.2.first() {
-                        let (n, c) = (format!("{} (run)", t.0), c.clone());
-                        self.spawn_run(&n, &c);
-                    }
-                }
+                self.filter.clear();
+                self.input.clear();
+                self.sel = 0;
             }
-            KeyCode::Char('h') => {
+            KeyCode::Enter => {
                 self.mode = Mode::Normal;
-                if let Some(t) = self.tools.list().get(self.tool_sel) {
-                    if let Some(c) = t.2.first() {
-                        let (n, c) = (t.0.clone(), c.clone());
-                        self.spawn_help(&n, &c);
-                    }
-                }
+                self.filter = self.input.clone();
+                self.input.clear();
+                self.sel = 0;
             }
-            KeyCode::Char('v') => {
-                self.tools.check_version(self.tool_sel);
+            KeyCode::Backspace => {
+                self.input.pop();
+                self.filter = self.input.clone();
+                self.sel = 0;
             }
-            KeyCode::Char('p') => self.tool_pin_toggle(),
+            KeyCode::Char(c)
+                if !key
+                    .modifiers
+                    .contains(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
+                self.input.push(c);
+                self.filter = self.input.clone();
+                self.sel = 0;
+            }
+            _ => {}
+        }
+    }
+
+    /// `h` — fetch `<cmd> --help` on a background thread (cached).
+    fn help_selected(&mut self) {
+        let Some(t) = self.selected() else { return };
+        let Some(cmd) = t.commands.first() else { return };
+        let key = t.name.clone();
+        if self.help_cache.contains_key(&key) || self.help_rx.is_some() {
+            return;
+        }
+        let full = format!("{cmd} --help");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            #[cfg(windows)]
+            let out = std::process::Command::new("cmd").args(["/C", &full]).output();
+            #[cfg(not(windows))]
+            let out = std::process::Command::new("sh").args(["-c", &full]).output();
+            let text = out
+                .map(|o| {
+                    let s = String::from_utf8_lossy(&o.stdout).to_string();
+                    s.chars().take(8192).collect()
+                })
+                .unwrap_or_else(|e| format!("help failed: {e}"));
+            let _ = tx.send((key, text));
+        });
+        self.help_rx = Some(rx);
+        self.status(format!("fetching help for {}…", t.name));
+    }
+
+    /// `x` — run the tool's first command detached (records usage).
+    fn run_selected(&mut self) {
+        let Some(t) = self.selected() else { return };
+        let Some(idx) = self.uc.resolve(&t.name) else { return };
+        match self.uc.run(idx) {
+            Ok(()) => self.status(format!("launched {}", t.name)),
+            Err(e) => self.status(e.to_string()),
+        }
+    }
+
+    /// `v` — probe `<cmd> --version` (records usage).
+    fn check_selected(&mut self) {
+        let Some(t) = self.selected() else { return };
+        let Some(idx) = self.uc.resolve(&t.name) else { return };
+        self.uc.check_version(idx);
+        let ver = self
+            .uc
+            .list()
+            .get(idx)
+            .map(|t| t.version.clone())
+            .unwrap_or_default();
+        self.status(format!("{}: {ver}", t.name));
+    }
+
+    /// `u` — run the tool's update command (records usage).
+    fn update_selected(&mut self) {
+        let Some(t) = self.selected() else { return };
+        let Some(idx) = self.uc.resolve(&t.name) else { return };
+        self.status(format!("updating {}…", t.name));
+        match self.uc.update(idx) {
+            Ok(out) => {
+                let tail = out
+                    .lines()
+                    .rev()
+                    .find(|l| !l.trim().is_empty())
+                    .unwrap_or("updated")
+                    .to_string();
+                self.status(format!("updated {}: {tail}", t.name));
+                self.spawn_scan(); // versions/locations may have changed
+            }
+            Err(e) => self.status(e.to_string()),
+        }
+    }
+
+    /// `p` — pin/unpin the selected tool.
+    fn pin_selected(&mut self) {
+        let Some(t) = self.selected() else { return };
+        let pinned = self.pinned(&t.name);
+        self.uc.pin(&t.name, !pinned);
+        self.refresh();
+        self.status(format!("{} {}", if pinned { "unpinned" } else { "pinned" }, t.name));
+    }
+
+    /// Mouse wheel — scroll the detail pane when enabled.
+    pub fn handle_mouse(&mut self, mouse: crossterm::event::MouseEvent) {
+        use crossterm::event::MouseEventKind;
+        if !self.mouse || self.mode != Mode::Normal {
+            return;
+        }
+        match mouse.kind {
+            MouseEventKind::ScrollDown => self.detail_scroll = self.detail_scroll.saturating_add(3),
+            MouseEventKind::ScrollUp => self.detail_scroll = self.detail_scroll.saturating_sub(3),
             _ => {}
         }
     }

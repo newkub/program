@@ -1,6 +1,7 @@
 //! Terminal setup and the main event loop.
 
 use std::io::{self, stdout};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use crossterm::event::{self, Event, KeyEventKind};
@@ -13,16 +14,15 @@ use ratatui::Terminal;
 
 use crate::shared::kernel::{Error, Result};
 
-use super::app::FilesTuiApp;
+use super::app::ToolsApp;
 
-/// Run the file manager until the user quits.
-pub fn run() -> Result<()> {
-    let mut app = FilesTuiApp::new(None)?;
-    app.sync_tree();
+/// Run the tools TUI until the user quits.
+pub fn run(data_dir: PathBuf) -> Result<()> {
+    let mut app = ToolsApp::new(data_dir)?;
 
     enable_raw_mode().map_err(ui_err)?;
     execute!(stdout(), EnterAlternateScreen).map_err(ui_err)?;
-    if app.settings.get("ui.mouse", "on") == "on" {
+    if app.mouse {
         execute!(stdout(), crossterm::event::EnableMouseCapture).map_err(ui_err)?;
     }
 
@@ -44,7 +44,7 @@ pub fn run() -> Result<()> {
 
 fn event_loop(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
-    app: &mut FilesTuiApp,
+    app: &mut ToolsApp,
 ) -> Result<()> {
     loop {
         terminal.draw(|frame| app.render(frame)).map_err(ui_err)?;
@@ -56,8 +56,6 @@ fn event_loop(
             continue;
         }
         match event::read().map_err(ui_err)? {
-            // Modifier releases must pass through so the Ctrl chord hint
-            // knows when Ctrl is let go.
             Event::Key(key)
                 if key.kind != KeyEventKind::Release
                     || matches!(key.code, crossterm::event::KeyCode::Modifier(_)) =>

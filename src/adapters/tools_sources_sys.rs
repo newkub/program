@@ -145,6 +145,6 @@ pub(crate) fn location_for(source: &str, name: &str) -> String {
         "npm" | "bun" => "global node_modules".into(),
         "winget" => "WinGet Links".into(),
         "brew" => "/opt/homebrew/bin".into(),
-        _ => "custom (.tui.toml)".into(),
+        _ => "custom (tools.toml)".into(),
     }
 }

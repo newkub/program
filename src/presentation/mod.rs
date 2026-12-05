@@ -1,3 +1,3 @@
-//! Presentation layer — the ratatui TUI.
+//! Presentation layer — the ratatui tools TUI.
 
 pub mod tui;

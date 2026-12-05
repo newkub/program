@@ -17,17 +17,9 @@ pub enum Error {
     #[error("permission denied: {}", .0.display())]
     PermissionDenied(PathBuf),
 
-    /// File operation failed (copy/move/delete/rename).
-    #[error("file operation failed: {0}")]
-    FileOp(String),
-
-    /// Preview could not be produced.
-    #[error("preview failed: {0}")]
-    Preview(String),
-
-    /// System integration failed (open, clipboard).
-    #[error("system error: {0}")]
-    System(String),
+    /// Tool operation failed (run/update/check).
+    #[error("tool error: {0}")]
+    Tool(String),
 
     /// Terminal/UI failure.
     #[error("ui error: {0}")]
@@ -36,9 +28,3 @@ pub enum Error {
 
 /// Crate-wide result alias.
 pub type Result<T> = std::result::Result<T, Error>;
-
-impl From<arboard::Error> for Error {
-    fn from(err: arboard::Error) -> Self {
-        Self::System(err.to_string())
-    }
-}
