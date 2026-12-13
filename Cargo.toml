@@ -1,22 +1,22 @@
 [package]
-name = "cli-tools"
-description = "cli-tools — standalone dev-tools launcher (package-manager + custom tools; ratatui TUI + CLI, clean arch)"
+name = "tools"
+description = "tools — standalone dev-tools launcher (package-manager + custom tools; ratatui TUI + CLI, clean arch)"
 edition = "2021"
 version = "0.1.0"
 authors = ["Wrikka Team"]
 license = "MIT"
-repository = "https://github.com/wrikka/cli-tools"
-homepage = "https://github.com/wrikka/cli-tools"
+repository = "https://github.com/wrikka/tools"
+homepage = "https://github.com/wrikka/tools"
 rust-version = "1.70"
-keywords = ["cli-tools", "dev-tools", "cli", "ratatui", "terminal"]
+keywords = ["tools", "dev-tools", "cli", "ratatui", "terminal"]
 categories = ["command-line-utilities"]
 
 [lib]
-name = "cli_tools"
+name = "tools"
 path = "src/lib.rs"
 
 [[bin]]
-name = "cli-tools"
+name = "tools"
 path = "src/main.rs"
 
 [dependencies]

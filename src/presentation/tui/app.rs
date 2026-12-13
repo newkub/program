@@ -24,7 +24,7 @@ pub enum Mode {
     Filter,
 }
 
-/// The cli-tools application.
+/// The tools application.
 pub struct ToolsApp {
     /// Tools use case over the `ToolsOps` port.
     pub uc: ToolsUseCase<ToolList>,

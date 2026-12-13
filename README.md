@@ -1,4 +1,4 @@
-# cli-tools
+# tools
 
 A standalone dev-tools launcher — package-manager tools plus custom tools, dual-mode ratatui TUI + CLI, clean architecture.
 
@@ -8,7 +8,7 @@ A standalone dev-tools launcher — package-manager tools plus custom tools, dua
 
 One registry of dev tools — run, chain, pin, and track them from TUI or shell.
 
-`cli-tools` discovers package-manager tools and user-defined `tools.toml` entries, then runs them in the foreground with optional chaining, pinning, update commands, PATH checks, and a usage log. Bare `cli-tools` opens the ratatui TUI; subcommands give scriptable `--json` output.
+`tools` discovers package-manager tools and user-defined `tools.toml` entries, then runs them in the foreground with optional chaining, pinning, update commands, PATH checks, and a usage log. Bare `tools` opens the ratatui TUI; subcommands give scriptable `--json` output.
 
 ## Features
 
@@ -17,7 +17,7 @@ The capability set of the crate.
 | Feature | Description | Concept | Principle |
 |---|---|---|---|
 | Tool Registry | Package-manager tools + custom `[tools.<name>]` entries | `ToolList::load` | One list, many sources |
-| Dual Mode | Bare `cli-tools`/`tui` → ratatui TUI; subcommands → text/`--json` | `cli::dispatch` outcomes | Same core, two surfaces |
+| Dual Mode | Bare `tools`/`tui` → ratatui TUI; subcommands → text/`--json` | `cli::dispatch` outcomes | Same core, two surfaces |
 | Run & Chain | `run <name> [-- args]`, `chain <n1,n2,...> [--parallel]` | foreground exec + exit codes | Stop on first failure |
 | Pin & Update | `pin`/`unpin`, `update` runs the tool's update command | `pins.json`, `tools.toml` `update` field | Favorites stay fresh |
 | Health & Stats | `check` PATH probes, `usage` run/update/check stats | `usage.jsonl` append log | Know what you actually run |
@@ -42,9 +42,9 @@ argv ──► cli::dispatch ──► Outcome::Interactive → presentation::tu
 Prerequisites — Rust 1.70+ (`rustup`); verify with `cargo --version`.
 
 ```bash
-git clone https://github.com/wrikka/cli-tools && cd cli-tools
+git clone https://github.com/wrikka/tools && cd tools
 cargo build --release
-./target/release/cli-tools help
+./target/release/tools help
 ```
 
 Expected: usage text listing `list`, `run`, `chain`, `add`, `pin`, `update`, `check`, `usage`.
@@ -56,22 +56,22 @@ Subcommands for scripting; bare invocation for the TUI.
 ### TUI
 
 ```bash
-cli-tools          # interactive tool browser/launcher
-cli-tools tui      # explicit
+tools          # interactive tool browser/launcher
+tools tui      # explicit
 ```
 
 ### CLI
 
 ```bash
-cli-tools list [--group <g>] [--json]
-cli-tools run <name> [args]             # `run foo -- --flag` also works
-cli-tools chain <n1,n2,...> [--parallel]
-cli-tools add <name> "desc ;; cmd ;; update" [--group <g>]
-cli-tools pin <name>
-cli-tools unpin <name>
-cli-tools update <name>
-cli-tools check [name]                  # no arg = PATH check all tools
-cli-tools usage [--since today|week|month|Nd] [--all] [--json]
+tools list [--group <g>] [--json]
+tools run <name> [args]             # `run foo -- --flag` also works
+tools chain <n1,n2,...> [--parallel]
+tools add <name> "desc ;; cmd ;; update" [--group <g>]
+tools pin <name>
+tools unpin <name>
+tools update <name>
+tools check [name]                  # no arg = PATH check all tools
+tools usage [--since today|week|month|Nd] [--all] [--json]
 ```
 
 ## Configuration
@@ -80,7 +80,7 @@ Data-dir state files and global flags.
 
 | Variable / file | Required | Purpose |
 |---|---|---|
-| `--data-dir <dir>` / `CLI_TOOLS_HOME` | no | Data directory (default `~/cli-tools`) |
+| `--data-dir <dir>` / `TOOLS_HOME` | no | Data directory (default `~/tools`) |
 | `<data>/tools.toml` | no | Custom tools: `[tools.<name>]` `desc`/`cmd`/`update`/`group`/`env` |
 | `<data>/pins.json` | no | Pinned tools |
 | `<data>/usage.jsonl` | no | Append-only run/update/check stats |
@@ -93,18 +93,18 @@ Agent-facing contract for contributors.
 
 - `src/application/ports.rs` — port traits adapters implement
 - `src/cli/mod.rs` `print_usage` — canonical command surface
-- `<data>/tools.toml` — declarative tool definitions agents can add via `cli-tools add`
+- `<data>/tools.toml` — declarative tool definitions agents can add via `tools add`
 
 ## API References
 
 Subcommands and flags.
 
-### `cli-tools <command>`
+### `tools <command>`
 
 | API | Option | Description |
 |---|---|---|
-| `cli-tools <command>` | `--` | `tui`, `list`, `run`, `chain`, `add`, `pin`, `unpin`, `update`, `check`, `usage`, `help` |
-| | `--data-dir <dir>` | Data dir (env `CLI_TOOLS_HOME`, default `~/cli-tools`) |
+| `tools <command>` | `--` | `tui`, `list`, `run`, `chain`, `add`, `pin`, `unpin`, `update`, `check`, `usage`, `help` |
+| | `--data-dir <dir>` | Data dir (env `TOOLS_HOME`, default `~/tools`) |
 | | `--json` / `-j` | Machine-readable output (global) |
 | | `list --group <g>` | List only tools in group `<g>` |
 | | `run <name> [args]` | Run a tool in the foreground; `--` separator supported |
@@ -127,7 +127,7 @@ Documentation and project files.
 ## Development
 
 ```bash
-git clone https://github.com/wrikka/cli-tools && cd cli-tools
+git clone https://github.com/wrikka/tools && cd tools
 cargo check
 cargo test
 cargo clippy --all-targets

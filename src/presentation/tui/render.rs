@@ -32,11 +32,11 @@ impl ToolsApp {
         self.render_footer(rows[2], frame);
     }
 
-    /// `cli-tools — <data-dir>` title line.
+    /// `tools — <data-dir>` title line.
     fn render_header(&self, area: Rect, frame: &mut Frame<'_>) {
         let today = self.uc.usage().total;
         let line = Line::from(vec![
-            Span::styled(" cli-tools ", self.theme.primary_style()),
+            Span::styled(" tools ", self.theme.primary_style()),
             Span::styled(
                 format!("· {} · ", self.data_dir.display()),
                 self.theme.muted_style(),
