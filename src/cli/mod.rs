@@ -161,6 +161,10 @@ pub fn dispatch(args: Vec<String>) -> Result<Outcome, String> {
             commands::usage(&tools, a.json, a.all, a.since.as_deref())?;
             Ok(Outcome::Done)
         }
+        "mcp" => {
+            program::mcp::serve()?;
+            Ok(Outcome::Done)
+        }
         other => Err(format!("unknown command '{other}' — try `program help`")),
     }
 }
