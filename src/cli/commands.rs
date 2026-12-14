@@ -1,15 +1,15 @@
-//! Subcommand implementations for the `tools` CLI.
+//! Subcommand implementations for the `program` CLI.
 //!
 //! Everything goes through `ToolsUseCase<ToolList>` (the `ToolsOps`
 //! port) so the CLI shares the TUI's runner, stores, and usage log.
 
 use std::path::Path;
 
-use tools::adapters::tools::ToolList;
-use tools::adapters::tools_exec as exec;
-use tools::adapters::tools_toml;
-use tools::application::tools::ToolsUseCase;
-use tools::domain::{
+use program::adapters::tools::ToolList;
+use program::adapters::tools_exec as exec;
+use program::adapters::tools_toml;
+use program::application::tools::ToolsUseCase;
+use program::domain::{
     now_ts, since_cutoff, usage_report, RunOutput, Tool, UsageEvent, UsageReport,
 };
 use serde_json::{json, Value};
@@ -105,7 +105,7 @@ pub fn chain(
                 .collect();
             handles
                 .into_iter()
-                .map(|h| h.join().unwrap_or_else(|_| Err(tools::shared::kernel::Error::Tool("thread panicked".into()))))
+                .map(|h| h.join().unwrap_or_else(|_| Err(program::shared::kernel::Error::Tool("thread panicked".into()))))
                 .collect::<Vec<_>>()
         });
         let mut out = Vec::with_capacity(captured.len());
@@ -171,16 +171,16 @@ pub fn chain(
 /// `[tools.<name>]` entry in `<data>/tools.toml`.
 pub fn add(dir: &Path, rest: &[String], group: Option<&str>) -> Result<(), String> {
     let Some(name) = rest.first() else {
-        return Err("missing argument — usage: tools add <name> \"desc ;; cmd ;; update\"".into());
+        return Err("missing argument — usage: program add <name> \"desc ;; cmd ;; update\"".into());
     };
-    let name = tools::application::validate::name(name)?;
+    let name = program::application::validate::name(name)?;
     // Join remaining args so an unquoted spec still parses.
     let spec = rest[1..].join(" ");
     let parts: Vec<&str> = spec.split(";;").map(str::trim).collect();
     let cmd = parts.get(1).copied().unwrap_or("").trim();
     if cmd.is_empty() {
         return Err(
-            "spec needs a command — usage: tools add <name> \"desc ;; cmd ;; update\"".into(),
+            "spec needs a command — usage: program add <name> \"desc ;; cmd ;; update\"".into(),
         );
     }
     let tool = Tool {
@@ -195,7 +195,7 @@ pub fn add(dir: &Path, rest: &[String], group: Option<&str>) -> Result<(), Strin
         env: Default::default(),
     };
     tools_toml::upsert(dir, &tool).map_err(|e| e.to_string())?;
-    println!("added {name} → {}", tools::application::paths::tools_toml(dir).display());
+    println!("added {name} → {}", program::application::paths::tools_toml(dir).display());
     Ok(())
 }
 
@@ -333,7 +333,7 @@ pub fn usage(
         events.into_iter().filter(|e| e.ts >= c).collect()
     } else {
         // Default: today (UTC) — same window as `uc.usage()`.
-        let day = tools::domain::utc_day(now_ts()) * 86_400;
+        let day = program::domain::utc_day(now_ts()) * 86_400;
         events.into_iter().filter(|e| e.ts >= day).collect()
     };
 
@@ -356,7 +356,7 @@ pub fn usage(
     let report: UsageReport = if all || since.is_some() {
         aggregate_report(&filtered)
     } else {
-        usage_report(tools::domain::utc_day(now_ts()), &filtered)
+        usage_report(program::domain::utc_day(now_ts()), &filtered)
     };
     if report.total == 0 {
         println!("(no usage recorded)");

@@ -1,4 +1,4 @@
-//! # `tools`
+//! # `program`
 //!
 //! Standalone dev-tools launcher: lists globally installed packages from
 //! package managers (cargo/npm/bun/scoop/winget/mise/brew/pipx) plus custom

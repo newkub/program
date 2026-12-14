@@ -1,16 +1,16 @@
-//! `tools` — dual-mode entry point.
+//! `program` — dual-mode entry point.
 //!
-//! - `tools` (no args) or `tools tui` → interactive ratatui TUI.
-//! - `tools <subcommand>` → non-interactive text/`--json` output.
+//! - `program` (no args) or `program tui` → interactive ratatui TUI.
+//! - `program <subcommand>` → non-interactive text/`--json` output.
 //!
-//! Global flags: `--data-dir <path>` (or `TOOLS_HOME` env, default
-//! `~/tools`), `--json`.
+//! Global flags: `--data-dir <path>` (or `PROGRAM_HOME` env, default
+//! `~/program`), `--json`.
 
 mod cli;
 
 use std::process::ExitCode;
 
-use tools::presentation::tui;
+use program::presentation::tui;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -18,14 +18,14 @@ fn main() -> ExitCode {
         Ok(cli::Outcome::Interactive(dir)) => match tui::run(dir) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
-                eprintln!("tools: {e}");
+                eprintln!("program: {e}");
                 ExitCode::FAILURE
             }
         },
         Ok(cli::Outcome::Done) => ExitCode::SUCCESS,
         Ok(cli::Outcome::Exit(code)) => ExitCode::from(code.clamp(0, 255) as u8),
         Err(e) => {
-            eprintln!("tools: {e}");
+            eprintln!("program: {e}");
             ExitCode::from(2)
         }
     }

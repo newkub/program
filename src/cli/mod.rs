@@ -1,4 +1,4 @@
-//! Non-interactive subcommands for `tools`.
+//! Non-interactive subcommands for `program`.
 //!
 //! All commands go through the `ToolsOps` port (`ToolsUseCase`) so the
 //! CLI and the TUI share the same adapter/storage layer. Argument
@@ -9,10 +9,10 @@ mod commands;
 
 use std::path::PathBuf;
 
-use tools::adapters::tools::ToolList;
-use tools::application::paths;
-use tools::application::tools::ToolsUseCase;
-use tools::domain::Tool;
+use program::adapters::tools::ToolList;
+use program::application::paths;
+use program::application::tools::ToolsUseCase;
+use program::domain::Tool;
 
 /// Result of dispatching CLI args.
 pub enum Outcome {
@@ -152,7 +152,7 @@ pub fn dispatch(args: Vec<String>) -> Result<Outcome, String> {
                     commands::check_all(&tools, a.json);
                 }
                 [name] => commands::check_one(&mut tools, name, a.json)?,
-                _ => return Err("too many arguments — usage: tools check [name|idx]".into()),
+                _ => return Err("too many arguments — usage: program check [name|idx]".into()),
             }
             Ok(Outcome::Done)
         }
@@ -161,7 +161,7 @@ pub fn dispatch(args: Vec<String>) -> Result<Outcome, String> {
             commands::usage(&tools, a.json, a.all, a.since.as_deref())?;
             Ok(Outcome::Done)
         }
-        other => Err(format!("unknown command '{other}' — try `tools help`")),
+        other => Err(format!("unknown command '{other}' — try `program help`")),
     }
 }
 
@@ -175,11 +175,11 @@ fn exit_outcome(code: Option<i32>) -> Outcome {
 
 fn print_usage() {
     println!(
-        "tools — dev-tools launcher CLI + TUI\n\
+        "program — dev-tools launcher CLI + TUI\n\
          \n\
          USAGE:\n\
-         \x20   tools [tui] [--data-dir <dir>]        interactive TUI (default)\n\
-         \x20   tools <cmd> [args] [--json] [--data-dir <dir>]\n\
+         \x20   program [tui] [--data-dir <dir>]        interactive TUI (default)\n\
+         \x20   program <cmd> [args] [--json] [--data-dir <dir>]\n\
          \n\
          COMMANDS:\n\
          \x20   list [--group <g>]       list tools (pm packages + tools.toml)\n\
@@ -198,7 +198,7 @@ fn print_usage() {
          \x20                             today|week|month|Nd (--all = everything)\n\
          \n\
          FLAGS:\n\
-         \x20   --data-dir <dir>         data dir (env TOOLS_HOME, default ~/tools)\n\
+         \x20   --data-dir <dir>         data dir (env PROGRAM_HOME, default ~/program)\n\
          \x20   --json / -j              machine-readable output\n\
          \x20   --group <g>              list: only tools in group <g>\n\
          \x20   --since <spec>           usage: today|week|month|Nd\n\
@@ -221,8 +221,8 @@ fn no_args(args: &[String]) -> Result<(), String> {
 fn one_arg<'a>(args: &'a [String], usage: &str) -> Result<&'a str, String> {
     match args {
         [name] => Ok(name.as_str()),
-        [] => Err(format!("missing argument — usage: tools {usage}")),
-        _ => Err(format!("too many arguments — usage: tools {usage}")),
+        [] => Err(format!("missing argument — usage: program {usage}")),
+        _ => Err(format!("too many arguments — usage: program {usage}")),
     }
 }
 
@@ -233,7 +233,7 @@ fn split_name_args<'a>(
     usage: &str,
 ) -> Result<(&'a str, &'a [String]), String> {
     match args {
-        [] => Err(format!("missing argument — usage: tools {usage}")),
+        [] => Err(format!("missing argument — usage: program {usage}")),
         [name, rest @ ..] => Ok((name.as_str(), rest)),
     }
 }

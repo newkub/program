@@ -1,12 +1,12 @@
 ---
-name: tools-cli
-description: Wrikka tools — standalone dev-tools launcher (package-manager tools plus custom tools, dual-mode ratatui TUI + CLI)
+name: program-cli
+description: Wrikka program — standalone dev-tools launcher (package-manager tools plus custom tools, dual-mode ratatui TUI + CLI)
 related:
   - follow-agents-md
   - follow-monorepo
 ---
 
-# AGENTS.md — apps/tools
+# AGENTS.md — apps/program (crate `program`, was `tools`)
 
 ## Goal
 

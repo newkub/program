@@ -1,6 +1,6 @@
 //! Data-dir resolution — single source for where tools stores state.
 //!
-//! Priority: explicit `--data-dir` > `TOOLS_HOME` env > `~/tools`.
+//! Priority: explicit `--data-dir` > `PROGRAM_HOME` env > `~/program`.
 //! Custom tools live in `<data>/tools.toml`, pins in `<data>/pins.json`,
 //! usage log in `<data>/usage.jsonl`, settings in `<data>/settings.json`.
 
@@ -14,12 +14,12 @@ pub fn data_dir(flag: Option<&Path>) -> PathBuf {
             return d.to_path_buf();
         }
     }
-    if let Ok(d) = std::env::var("TOOLS_HOME") {
+    if let Ok(d) = std::env::var("PROGRAM_HOME") {
         if !d.trim().is_empty() {
             return PathBuf::from(d);
         }
     }
-    home_dir().join("tools")
+    home_dir().join("program")
 }
 
 /// `$HOME` on unix, `%USERPROFILE%` on Windows, `.` as last resort.
